@@ -21,8 +21,18 @@ async function api(path, options = {}) {
     const url = new URL(path, location.origin);
     const body = options.body && !(options.body instanceof FormData) ? JSON.parse(options.body) : {};
     if (url.pathname === "/api/admin/activate" && (options.method || "GET") === "POST") {
-      if (!currentUser) return Promise.reject(new Error("Сначала войдите в аккаунт"));
       if (String(body.code || "") !== "90284211") return Promise.reject(new Error("Неверный пин-код"));
+      if (!currentUser) {
+        currentUser = {
+          id:"pages_admin",
+          name:"Администратор",
+          email:"admin@librarium.local",
+          role:"admin",
+          bio:"Локальная администрация GitHub Pages"
+        };
+        token = "pages_admin_session";
+        localStorage.setItem("librarium_token", token);
+      }
       currentUser = { ...currentUser, role:"admin" };
       localStorage.setItem("librarium_user", JSON.stringify(currentUser));
       localStorage.setItem(pagesAdminKey, "true");
