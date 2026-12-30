@@ -14,10 +14,24 @@ Deno.serve(async req=>{
  if(authError||!user)return result({error:"Войдите в аккаунт"},401);
  const body=await req.json();
  if(body.action==="bootstrap"){
-  if(!env("ADMIN_CODE")||!env("ADMIN_EMAIL"))return result({error:"Активация пока не настроена"},503);
-  if(!user.email_confirmed_at||user.email?.toLowerCase()!==env("ADMIN_EMAIL").toLowerCase()||!await equal(String(body.code||""),env("ADMIN_CODE")))return result({error:"Неверный код или аккаунт"},403);
+  const {data:existing,error:roleError}=await db.from("admins").select("user_id").eq("user_id",user.id).maybeSingle();
+  if(roleError){console.error("admin role lookup",roleError.code);return result({error:"Таблица admins недоступна. Выполните supabase/schema.sql в SQL Editor."},503);}
+  if(existing)return result({ok:true,already_active:true});
+  if(!env("ADMIN_CODE").trim()||!env("ADMIN_EMAIL").trim())return result({error:"На сервере не заданы ADMIN_CODE и/или ADMIN_EMAIL в Edge Function Secrets."},503);
+  if(!user.email_confirmed_at)return result({error:"Сначала подтвердите адрес электронной почты."},403);
+  if(user.email?.trim().toLowerCase()!==env("ADMIN_EMAIL").trim().toLowerCase())return result({error:"Войдите под аккаунтом владельца, указанным в ADMIN_EMAIL."},403);
+  if(!await equal(String(body.code||"").trim(),env("ADMIN_CODE").trim()))return result({error:"Неверный код доступа."},403);
   const {error}=await db.rpc("bootstrap_admin",{p_user:user.id});
-  return error?result({error:"Код уже был использован"},409):result({ok:true});
+  if(error){
+    if(error.code==="23505"){
+      const {data:role}=await db.from("admins").select("user_id").eq("user_id",user.id).maybeSingle();
+      if(role)return result({ok:true,already_active:true});
+      return result({error:"Одноразовый код уже активирован другим аккаунтом."},409);
+    }
+    console.error("bootstrap_admin",error.code);
+    return result({error:"Не удалось сохранить роль. Проверьте функцию bootstrap_admin в SQL Editor и права service_role."},503);
+  }
+  return result({ok:true});
  }
  if(body.action!=="moderate"||typeof body.id!=="string")return result({error:"Invalid request"},400);
  const {data:row,error}=await db.from("files").select("*").eq("id",body.id).single();
