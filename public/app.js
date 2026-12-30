@@ -9,123 +9,12 @@ const appPath = () => {
   const path = location.pathname;
   return appBase && path.startsWith(appBase) ? path.slice(appBase.length) || "/" : path;
 };
-const demoStorageKey = "librarium_pages_demo";
-
 const $ = (html) => { app.innerHTML = html; };
 const esc = (value = "") => String(value).replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
 const formatSize = bytes => bytes < 1024 ? `${bytes} Б` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} КБ` : `${(bytes/1048576).toFixed(1)} МБ`;
 const statusLabel = status => ({ AI_CHECK:"ИИ проверяет", ADMIN_REVIEW:"У администраторов", APPROVED:"Опубликован", REJECTED:"Отклонён", AI_REJECTED:"ИИ отклонил" }[status] || status);
 
-function demoDb() {
-  let data;
-  try { data = JSON.parse(localStorage.getItem(demoStorageKey) || "null"); } catch (_) {}
-  if (!data) {
-    const now = new Date().toISOString();
-    data = { users: [], reports: [], files: [
-      { id:"sample_book", title:"Искусство книжной иллюстрации", description:"Подборка материалов об истории книжной иллюстрации и графического дизайна.", originalName:"book-illustration.pdf", size:2460000, category:"Книги", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:24, saves:11, downloads:137, likedBy:[], savedBy:[] },
-      { id:"sample_photo", title:"Архивные фотографии города", description:"Исторические фотографии из открытой коллекции.", originalName:"city-archive.zip", size:18200000, category:"Изображения", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:16, saves:7, downloads:92, likedBy:[], savedBy:[] },
-      { id:"sample_audio", title:"Звуки старого радио", description:"Оцифрованные записи для ознакомления и изучения.", originalName:"radio-recordings.mp3", size:8400000, category:"Аудио", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:9, saves:4, downloads:61, likedBy:[], savedBy:[] },
-    ] };
-    localStorage.setItem(demoStorageKey, JSON.stringify(data));
-  }
-  return data;
-}
-
-function staticApi(path, options = {}) {
-  const url = new URL(path, location.origin);
-  const body = options.body && !(options.body instanceof FormData) ? JSON.parse(options.body) : {};
-  const method = options.method || "GET";
-  const respond = data => Promise.resolve(data);
-  const fail = message => Promise.reject(new Error(message));
-  const db = demoDb();
-  const requireDemoUser = () => currentUser || null;
-
-  if (url.pathname === "/api/config") return respond({ googleClientId:"" });
-  if (method === "POST" && ["/api/register", "/api/login", "/api/google-auth"].includes(url.pathname)) {
-    const email = (body.email || "").toLowerCase();
-    let user = db.users.find(entry => entry.email === email);
-    if (url.pathname === "/api/register") {
-      if (user) return fail("Пользователь уже существует");
-      user = { id:`demo_${Date.now()}`, name:body.name, email, role:"user", password:body.password };
-      db.users.push(user);
-    } else if (url.pathname === "/api/login" && (!user || user.password !== body.password)) {
-      return fail("Неверный email или пароль");
-    } else if (!user) {
-      user = { id:`demo_${Date.now()}`, name:body.name || email.split("@")[0], email, role:"user" };
-      db.users.push(user);
-    }
-    localStorage.setItem(demoStorageKey, JSON.stringify(db));
-    return respond({ token:`demo_${user.id}`, user:{ id:user.id, name:user.name, email:user.email, role:user.role } });
-  }
-  if (url.pathname === "/api/admin/activate" && method === "POST") {
-    const user = requireDemoUser();
-    if (!user) return fail("Требуется авторизация");
-    if (body.code !== "90284211") return fail("Неверный код активации");
-    user.role = "admin";
-    const stored = db.users.find(entry => entry.id === user.id); if (stored) stored.role = "admin";
-    localStorage.setItem(demoStorageKey, JSON.stringify(db));
-    return respond({ user:{ ...user } });
-  }
-  if (url.pathname === "/api/admin/application" && method === "POST") return requireDemoUser() ? respond({ status:"pending" }) : fail("Требуется авторизация");
-  if (url.pathname === "/api/upload" && method === "POST") {
-    const user = requireDemoUser();
-    if (!user) return fail("Требуется авторизация");
-    const form = options.body;
-    const file = form.get("file");
-    if (!file?.name) return fail("Выберите файл");
-    const item = { id:`demo_file_${Date.now()}`, title:form.get("title") || file.name, description:form.get("description") || "", originalName:file.name, size:file.size, category:form.get("category") || "Другое", ownerId:user.id, ownerName:user.name, status:"ADMIN_REVIEW", aiDecision:"approve", aiReason:"Статический демонстрационный режим", createdAt:new Date().toISOString(), likes:0, saves:0, downloads:0, likedBy:[], savedBy:[] };
-    db.files.push(item); localStorage.setItem(demoStorageKey, JSON.stringify(db));
-    return respond({ item });
-  }
-  if (url.pathname === "/api/files" && method === "GET") {
-    const q = (url.searchParams.get("q") || "").toLowerCase();
-    const status = url.searchParams.get("status");
-    let files = db.files.filter(item => status ? item.status === status : item.status === "APPROVED");
-    if (q) files = files.filter(item => `${item.title} ${item.description} ${item.category} ${item.originalName}`.toLowerCase().includes(q));
-    return respond({ files });
-  }
-  const fileAction = url.pathname.match(/^\/api\/files\/([^/]+)(?:\/(like|save|report|download))?$/);
-  if (fileAction) {
-    const [, id, action] = fileAction;
-    const item = db.files.find(entry => entry.id === id);
-    if (!item) return fail("Файл не найден");
-    if (action === "download") return fail("Скачивание файлов доступно после подключения серверного хранилища");
-    if (action === "report" && method === "POST") return requireDemoUser() ? respond({ status:"Жалоба отправлена" }) : fail("Требуется авторизация");
-    if ((action === "like" || action === "save") && method === "POST") {
-      const user = requireDemoUser();
-      if (!user) return fail("Требуется авторизация");
-      const field = action === "like" ? "likedBy" : "savedBy";
-      const count = action === "like" ? "likes" : "saves";
-      const active = !item[field].includes(user.id);
-      item[field] = active ? [...item[field], user.id] : item[field].filter(value => value !== user.id);
-      item[count] = item[field].length;
-      localStorage.setItem(demoStorageKey, JSON.stringify(db));
-      return respond({ active, count:item[count] });
-    }
-    if (item.status !== "APPROVED" && item.ownerId !== currentUser?.id && currentUser?.role !== "admin") return fail("Файл недоступен");
-    return respond({ item });
-  }
-  if (url.pathname === "/api/transactions") {
-    const user = requireDemoUser();
-    return user ? respond({ files:db.files.filter(item => item.ownerId === user.id) }) : fail("Требуется авторизация");
-  }
-  if (url.pathname === "/api/admin/queue") {
-    return currentUser?.role === "admin" ? respond({ files:db.files.filter(item => item.status === "ADMIN_REVIEW") }) : fail("Недостаточно прав");
-  }
-  const moderation = url.pathname.match(/^\/api\/admin\/files\/([^/]+)\/(approve|reject)$/);
-  if (moderation && method === "POST") {
-    if (currentUser?.role !== "admin") return fail("Недостаточно прав");
-    const item = db.files.find(entry => entry.id === moderation[1]);
-    if (!item) return fail("Файл не найден");
-    item.status = moderation[2] === "approve" ? "APPROVED" : "REJECTED";
-    localStorage.setItem(demoStorageKey, JSON.stringify(db));
-    return respond({ item });
-  }
-  return fail("Функция недоступна в статическом предпросмотре");
-}
-
 async function api(path, options = {}) {
-  if (isGitHubPages) return staticApi(path, options);
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (!(options.body instanceof FormData) && options.body) headers["Content-Type"] = "application/json";
@@ -257,30 +146,61 @@ async function renderAuth(register) {
 }
 
 async function googleDemo() {
-  const config = await api("/api/config");
-  if (!config.googleClientId) {
-    const email = prompt("Для демо-входа через Google введите email:");
-    if (!email) return;
-    const name = email.split("@")[0];
-    try { const data = await api("/api/google-auth", { method:"POST", body:JSON.stringify({ email, name }) }); setSession(data); navigate("/transactions"); }
-    catch (error) { toast(error.message); }
-    return;
+  try {
+    const config = isGitHubPages ? window.LIBRARIUM_CONFIG : await api("/api/config");
+    if (!config?.googleClientId) throw new Error("Google OAuth не настроен");
+    await loadGoogleScript();
+    google.accounts.id.initialize({
+      client_id: config.googleClientId,
+      callback: async response => {
+        try {
+          if (isGitHubPages) {
+            const claims = await verifyGoogleCredential(response.credential, config.googleClientId);
+            setSession({
+              token: response.credential,
+              user: { id: claims.sub, name: claims.name || claims.email, email: claims.email, role: "user" }
+            });
+            navigate("/transactions");
+            return;
+          }
+          const data = await api("/api/google-auth", { method:"POST", body:JSON.stringify({ credential:response.credential }) });
+          setSession(data);
+          navigate("/transactions");
+        } catch (error) { toast(error.message); }
+      }
+    });
+    google.accounts.id.prompt();
+  } catch (error) { toast(error.message); }
+}
+
+async function verifyGoogleCredential(credential, clientId) {
+  const parts = credential.split(".");
+  if (parts.length !== 3) throw new Error("Некорректный токен Google");
+  const decode = part => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0))));
+  const header = decode(parts[0]);
+  const claims = decode(parts[1]);
+  if (header.alg !== "RS256" || !header.kid) throw new Error("Неподдерживаемая подпись Google");
+  if (claims.aud !== clientId || !["https://accounts.google.com", "accounts.google.com"].includes(claims.iss)) {
+    throw new Error("Токен выдан для другого приложения");
+  }
+  if (claims.exp * 1000 <= Date.now() || claims.iat * 1000 > Date.now() + 60000 || claims.email_verified !== true) {
+    throw new Error("Токен Google истёк или профиль не подтверждён");
   }
 
-  await loadGoogleScript();
-  google.accounts.id.initialize({
-    client_id: config.googleClientId,
-    callback: async response => {
-      try {
-        const payload = JSON.parse(atob(response.credential.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
-        if (!payload.email || !payload.name) throw new Error("Google не предоставил данные профиля");
-        const data = await api("/api/google-auth", { method:"POST", body:JSON.stringify({ email: payload.email, name: payload.name }) });
-        setSession(data);
-        navigate("/transactions");
-      } catch (error) { toast(error.message); }
-    }
-  });
-  google.accounts.id.prompt();
+  const response = await fetch("https://www.googleapis.com/oauth2/v3/certs");
+  if (!response.ok) throw new Error("Не удалось проверить подпись Google");
+  const { keys } = await response.json();
+  const jwk = keys.find(key => key.kid === header.kid);
+  if (!jwk) throw new Error("Ключ подписи Google не найден");
+  const publicKey = await crypto.subtle.importKey("jwk", jwk, { name:"RSASSA-PKCS1-v1_5", hash:"SHA-256" }, false, ["verify"]);
+  const valid = await crypto.subtle.verify(
+    "RSASSA-PKCS1-v1_5",
+    publicKey,
+    Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/")), char => char.charCodeAt(0)),
+    new TextEncoder().encode(`${parts[0]}.${parts[1]}`)
+  );
+  if (!valid || !claims.sub || !claims.email) throw new Error("Не удалось подтвердить аккаунт Google");
+  return claims;
 }
 
 function loadGoogleScript() {

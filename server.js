@@ -147,12 +147,30 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && url.pathname === "/api/google-auth") {
     const body = await readJson(req);
-    if (!body.email || !body.name) return send(res, 400, { error: "Недостаточно данных Google" });
-    let user = db.users.find(item => item.email === body.email.toLowerCase());
-    if (!user) {
-      user = { id: uid("u_"), name: body.name, email: body.email.toLowerCase(), password: null, role: "user", google: true };
-      db.users.push(user); save();
+    if (!process.env.GOOGLE_CLIENT_ID) return send(res, 503, { error: "Google OAuth не настроен на сервере" });
+    if (!body.credential) return send(res, 400, { error: "Не получен токен Google" });
+    let claims;
+    try {
+      const verifyUrl = new URL("https://oauth2.googleapis.com/tokeninfo");
+      verifyUrl.searchParams.set("id_token", body.credential);
+      const response = await fetch(verifyUrl, { signal: AbortSignal.timeout(10000) });
+      if (!response.ok) return send(res, 401, { error: "Токен Google недействителен" });
+      claims = await response.json();
+    } catch (error) {
+      console.error("Google token verification failed:", error.message);
+      return send(res, 502, { error: "Не удалось проверить токен Google" });
     }
+    if (claims.aud !== process.env.GOOGLE_CLIENT_ID || claims.email_verified !== "true" || !claims.sub || !claims.email) {
+      return send(res, 401, { error: "Токен Google не прошёл проверку" });
+    }
+    let user = db.users.find(item => item.googleSub === claims.sub) || db.users.find(item => item.email === claims.email.toLowerCase());
+    if (!user) {
+      user = { id: uid("u_"), name: claims.name || claims.email.split("@")[0], email: claims.email.toLowerCase(), password: null, role: "user", google: true, googleSub: claims.sub };
+      db.users.push(user);
+    } else {
+      user.googleSub = claims.sub;
+    }
+    save();
     const token = uid("s_"); sessions.set(token, user);
     return send(res, 200, { token, user: { id: user.id, name: user.name, email: user.email, role: user.role } });
   }
