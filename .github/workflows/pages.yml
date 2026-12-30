@@ -1,40 +1,31 @@
-name: Deploy website to GitHub Pages
-
+name: Deploy Filost
 on:
   push:
     branches: [main]
-    paths:
-      - "public/**"
-      - ".github/workflows/pages.yml"
   workflow_dispatch:
-
 permissions:
   contents: read
   pages: write
   id-token: write
-
 concurrency:
   group: pages
   cancel-in-progress: true
-
 jobs:
   deploy:
+    runs-on: ubuntu-latest
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
-    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
-        with:
-          enablement: true
-      - name: Prepare static site
+      - name: Prepare site
         run: |
-          cp public/index.html public/404.html
-          touch public/.nojekyll
+          mkdir -p _site
+          cp index.html app.js style.css config.js .nojekyll _site/
+          cp -r certolact _site/
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: public
-      - name: Deploy to GitHub Pages
+          path: _site
+      - uses: actions/deploy-pages@v4
         id: deployment
-        uses: actions/deploy-pages@v4

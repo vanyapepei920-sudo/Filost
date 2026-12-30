@@ -1,0 +1,3 @@
+project_id = "filost"
+[functions.moderate]
+verify_jwt = false
