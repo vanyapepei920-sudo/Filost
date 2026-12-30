@@ -128,7 +128,7 @@ async function renderSearch() {
 
 async function renderAuth(register) {
   $(`<div class="auth-layout"><div class="auth-card"><div class="eyebrow">${register ? "Создание профиля" : "Добро пожаловать"}</div><h1>${register ? "Регистрация" : "Вход"}</h1>
-    <button class="btn google-btn" id="googleBtn" type="button"><span>G</span> Продолжить через Google</button><div class="divider"><span>или email</span></div>
+    <div class="google-btn" id="googleBtn"></div><div class="divider"><span>или email</span></div>
     <form id="authForm">${register ? `<div class="field"><label>Имя</label><input name="name" required></div>` : ""}
       <div class="field"><label>Email</label><input name="email" type="email" required></div><div class="field"><label>Пароль</label><input name="password" type="password" minlength="6" required></div>
       <button class="btn primary" style="width:100%">${register ? "Создать аккаунт" : "Войти"}</button></form>
@@ -142,10 +142,10 @@ async function renderAuth(register) {
       setSession(data); toast(register ? "Аккаунт создан" : "Вы вошли"); navigate("/transactions");
     } catch (error) { toast(error.message); }
   };
-  document.querySelector("#googleBtn").onclick = googleDemo;
+  initializeGoogleSignIn();
 }
 
-async function googleDemo() {
+async function initializeGoogleSignIn() {
   try {
     const config = isGitHubPages ? window.LIBRARIUM_CONFIG : await api("/api/config");
     if (!config?.googleClientId) throw new Error("Google OAuth не настроен");
@@ -169,7 +169,9 @@ async function googleDemo() {
         } catch (error) { toast(error.message); }
       }
     });
-    google.accounts.id.prompt();
+    google.accounts.id.renderButton(document.querySelector("#googleBtn"), {
+      theme:"outline", size:"large", text:"continue_with", shape:"rectangular", width:360
+    });
   } catch (error) { toast(error.message); }
 }
 
@@ -183,7 +185,8 @@ async function verifyGoogleCredential(credential, clientId) {
   if (claims.aud !== clientId || !["https://accounts.google.com", "accounts.google.com"].includes(claims.iss)) {
     throw new Error("Токен выдан для другого приложения");
   }
-  if (claims.exp * 1000 <= Date.now() || claims.iat * 1000 > Date.now() + 60000 || claims.email_verified !== true) {
+  if (!Number.isFinite(claims.exp) || !Number.isFinite(claims.iat) || claims.exp * 1000 <= Date.now() ||
+      claims.iat * 1000 > Date.now() + 60000 || ![true, "true"].includes(claims.email_verified)) {
     throw new Error("Токен Google истёк или профиль не подтверждён");
   }
 
