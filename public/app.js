@@ -9,12 +9,63 @@ const appPath = () => {
   const path = location.pathname;
   return appBase && path.startsWith(appBase) ? path.slice(appBase.length) || "/" : path;
 };
+const pagesAdminKey = "librarium_pages_admin";
+const pagesDataKey = "librarium_pages_data";
 const $ = (html) => { app.innerHTML = html; };
 const esc = (value = "") => String(value).replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
 const formatSize = bytes => bytes < 1024 ? `${bytes} Б` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} КБ` : `${(bytes/1048576).toFixed(1)} МБ`;
 const statusLabel = status => ({ AI_CHECK:"ИИ проверяет", ADMIN_REVIEW:"У администраторов", APPROVED:"Опубликован", REJECTED:"Отклонён", AI_REJECTED:"ИИ отклонил" }[status] || status);
 
 async function api(path, options = {}) {
+  if (isGitHubPages) {
+    const url = new URL(path, location.origin);
+    const body = options.body && !(options.body instanceof FormData) ? JSON.parse(options.body) : {};
+    if (url.pathname === "/api/admin/activate" && (options.method || "GET") === "POST") {
+      if (!currentUser) return Promise.reject(new Error("Сначала войдите в аккаунт"));
+      if (String(body.code || "") !== "90284211") return Promise.reject(new Error("Неверный пин-код"));
+      currentUser = { ...currentUser, role:"admin" };
+      localStorage.setItem("librarium_user", JSON.stringify(currentUser));
+      localStorage.setItem(pagesAdminKey, "true");
+      return Promise.resolve({ user:{ ...currentUser } });
+    }
+    if (url.pathname === "/api/admin/application" && (options.method || "GET") === "POST") {
+      if (!currentUser) return Promise.reject(new Error("Сначала войдите в аккаунт"));
+      localStorage.setItem(`${pagesAdminKey}_application`, JSON.stringify({ reason:String(body.reason || "").trim(), status:"pending", createdAt:new Date().toISOString() }));
+      return Promise.resolve({ status:"pending" });
+    }
+    if (url.pathname === "/api/admin/overview" && (options.method || "GET") === "GET") {
+      if (!currentUser || currentUser.role !== "admin") return Promise.reject(new Error("Недостаточно прав"));
+      let data = {};
+      try { data = JSON.parse(localStorage.getItem(pagesDataKey) || "{}"); } catch (_) {}
+      data.files = Array.isArray(data.files) ? data.files : [];
+      data.reports = Array.isArray(data.reports) ? data.reports : [];
+      data.applications = localStorage.getItem(`${pagesAdminKey}_application`) ? [JSON.parse(localStorage.getItem(`${pagesAdminKey}_application`))] : [];
+      return Promise.resolve({
+        files:data.files,
+        reports:data.reports,
+        applications:data.applications,
+        totals:{ pendingFiles:data.files.length, reports:data.reports.length, applications:data.applications.length, published:Number(localStorage.getItem("librarium_pages_published") || 0) },
+      });
+    }
+    if (url.pathname === "/api/admin/queue" && (options.method || "GET") === "GET") {
+      if (!currentUser || currentUser.role !== "admin") return Promise.reject(new Error("Недостаточно прав"));
+      let data = {};
+      try { data = JSON.parse(localStorage.getItem(pagesDataKey) || "{}"); } catch (_) {}
+      return Promise.resolve({ files:Array.isArray(data.files) ? data.files : [] });
+    }
+    if (url.pathname === "/api/me" && (options.method || "GET") === "GET") {
+      return currentUser ? Promise.resolve({ user:{ ...currentUser, bio:currentUser.bio || "" } }) : Promise.reject(new Error("Требуется авторизация"));
+    }
+    if (url.pathname === "/api/profile" && (options.method || "GET") === "POST") {
+      if (!currentUser) return Promise.reject(new Error("Требуется авторизация"));
+      currentUser = { ...currentUser, name:String(body.name || "").trim(), bio:String(body.bio || "").trim() };
+      localStorage.setItem("librarium_user", JSON.stringify(currentUser));
+      return Promise.resolve({ user:{ ...currentUser } });
+    }
+    if (url.pathname === "/api/saved" && (options.method || "GET") === "GET") return Promise.resolve({ files:[] });
+    if (url.pathname === "/api/transactions" && (options.method || "GET") === "GET") return Promise.resolve({ files:[] });
+    if (url.pathname === "/api/files" && (options.method || "GET") === "GET") return Promise.resolve({ files:[] });
+  }
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (!(options.body instanceof FormData) && options.body) headers["Content-Type"] = "application/json";
