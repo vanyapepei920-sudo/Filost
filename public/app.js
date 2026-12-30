@@ -3,13 +3,129 @@ const accountActions = document.querySelector("#accountActions");
 const toastEl = document.querySelector("#toast");
 let currentUser = JSON.parse(localStorage.getItem("librarium_user") || "null");
 let token = localStorage.getItem("librarium_token") || "";
+const isGitHubPages = location.hostname === "vanyapepei920-sudo.github.io";
+const appBase = isGitHubPages ? "/Filost" : "";
+const appPath = () => {
+  const path = location.pathname;
+  return appBase && path.startsWith(appBase) ? path.slice(appBase.length) || "/" : path;
+};
+const demoStorageKey = "librarium_pages_demo";
 
 const $ = (html) => { app.innerHTML = html; };
 const esc = (value = "") => String(value).replace(/[&<>"']/g, char => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[char]));
 const formatSize = bytes => bytes < 1024 ? `${bytes} Б` : bytes < 1048576 ? `${(bytes/1024).toFixed(1)} КБ` : `${(bytes/1048576).toFixed(1)} МБ`;
 const statusLabel = status => ({ AI_CHECK:"ИИ проверяет", ADMIN_REVIEW:"У администраторов", APPROVED:"Опубликован", REJECTED:"Отклонён", AI_REJECTED:"ИИ отклонил" }[status] || status);
 
+function demoDb() {
+  let data;
+  try { data = JSON.parse(localStorage.getItem(demoStorageKey) || "null"); } catch (_) {}
+  if (!data) {
+    const now = new Date().toISOString();
+    data = { users: [], reports: [], files: [
+      { id:"sample_book", title:"Искусство книжной иллюстрации", description:"Подборка материалов об истории книжной иллюстрации и графического дизайна.", originalName:"book-illustration.pdf", size:2460000, category:"Книги", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:24, saves:11, downloads:137, likedBy:[], savedBy:[] },
+      { id:"sample_photo", title:"Архивные фотографии города", description:"Исторические фотографии из открытой коллекции.", originalName:"city-archive.zip", size:18200000, category:"Изображения", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:16, saves:7, downloads:92, likedBy:[], savedBy:[] },
+      { id:"sample_audio", title:"Звуки старого радио", description:"Оцифрованные записи для ознакомления и изучения.", originalName:"radio-recordings.mp3", size:8400000, category:"Аудио", ownerId:"archive", ownerName:"Архив", status:"APPROVED", createdAt:now, likes:9, saves:4, downloads:61, likedBy:[], savedBy:[] },
+    ] };
+    localStorage.setItem(demoStorageKey, JSON.stringify(data));
+  }
+  return data;
+}
+
+function staticApi(path, options = {}) {
+  const url = new URL(path, location.origin);
+  const body = options.body && !(options.body instanceof FormData) ? JSON.parse(options.body) : {};
+  const method = options.method || "GET";
+  const respond = data => Promise.resolve(data);
+  const fail = message => Promise.reject(new Error(message));
+  const db = demoDb();
+  const requireDemoUser = () => currentUser || null;
+
+  if (url.pathname === "/api/config") return respond({ googleClientId:"" });
+  if (method === "POST" && ["/api/register", "/api/login", "/api/google-auth"].includes(url.pathname)) {
+    const email = (body.email || "").toLowerCase();
+    let user = db.users.find(entry => entry.email === email);
+    if (url.pathname === "/api/register") {
+      if (user) return fail("Пользователь уже существует");
+      user = { id:`demo_${Date.now()}`, name:body.name, email, role:"user", password:body.password };
+      db.users.push(user);
+    } else if (url.pathname === "/api/login" && (!user || user.password !== body.password)) {
+      return fail("Неверный email или пароль");
+    } else if (!user) {
+      user = { id:`demo_${Date.now()}`, name:body.name || email.split("@")[0], email, role:"user" };
+      db.users.push(user);
+    }
+    localStorage.setItem(demoStorageKey, JSON.stringify(db));
+    return respond({ token:`demo_${user.id}`, user:{ id:user.id, name:user.name, email:user.email, role:user.role } });
+  }
+  if (url.pathname === "/api/admin/activate" && method === "POST") {
+    const user = requireDemoUser();
+    if (!user) return fail("Требуется авторизация");
+    if (body.code !== "90284211") return fail("Неверный код активации");
+    user.role = "admin";
+    const stored = db.users.find(entry => entry.id === user.id); if (stored) stored.role = "admin";
+    localStorage.setItem(demoStorageKey, JSON.stringify(db));
+    return respond({ user:{ ...user } });
+  }
+  if (url.pathname === "/api/admin/application" && method === "POST") return requireDemoUser() ? respond({ status:"pending" }) : fail("Требуется авторизация");
+  if (url.pathname === "/api/upload" && method === "POST") {
+    const user = requireDemoUser();
+    if (!user) return fail("Требуется авторизация");
+    const form = options.body;
+    const file = form.get("file");
+    if (!file?.name) return fail("Выберите файл");
+    const item = { id:`demo_file_${Date.now()}`, title:form.get("title") || file.name, description:form.get("description") || "", originalName:file.name, size:file.size, category:form.get("category") || "Другое", ownerId:user.id, ownerName:user.name, status:"ADMIN_REVIEW", aiDecision:"approve", aiReason:"Статический демонстрационный режим", createdAt:new Date().toISOString(), likes:0, saves:0, downloads:0, likedBy:[], savedBy:[] };
+    db.files.push(item); localStorage.setItem(demoStorageKey, JSON.stringify(db));
+    return respond({ item });
+  }
+  if (url.pathname === "/api/files" && method === "GET") {
+    const q = (url.searchParams.get("q") || "").toLowerCase();
+    const status = url.searchParams.get("status");
+    let files = db.files.filter(item => status ? item.status === status : item.status === "APPROVED");
+    if (q) files = files.filter(item => `${item.title} ${item.description} ${item.category} ${item.originalName}`.toLowerCase().includes(q));
+    return respond({ files });
+  }
+  const fileAction = url.pathname.match(/^\/api\/files\/([^/]+)(?:\/(like|save|report|download))?$/);
+  if (fileAction) {
+    const [, id, action] = fileAction;
+    const item = db.files.find(entry => entry.id === id);
+    if (!item) return fail("Файл не найден");
+    if (action === "download") return fail("Скачивание файлов доступно после подключения серверного хранилища");
+    if (action === "report" && method === "POST") return requireDemoUser() ? respond({ status:"Жалоба отправлена" }) : fail("Требуется авторизация");
+    if ((action === "like" || action === "save") && method === "POST") {
+      const user = requireDemoUser();
+      if (!user) return fail("Требуется авторизация");
+      const field = action === "like" ? "likedBy" : "savedBy";
+      const count = action === "like" ? "likes" : "saves";
+      const active = !item[field].includes(user.id);
+      item[field] = active ? [...item[field], user.id] : item[field].filter(value => value !== user.id);
+      item[count] = item[field].length;
+      localStorage.setItem(demoStorageKey, JSON.stringify(db));
+      return respond({ active, count:item[count] });
+    }
+    if (item.status !== "APPROVED" && item.ownerId !== currentUser?.id && currentUser?.role !== "admin") return fail("Файл недоступен");
+    return respond({ item });
+  }
+  if (url.pathname === "/api/transactions") {
+    const user = requireDemoUser();
+    return user ? respond({ files:db.files.filter(item => item.ownerId === user.id) }) : fail("Требуется авторизация");
+  }
+  if (url.pathname === "/api/admin/queue") {
+    return currentUser?.role === "admin" ? respond({ files:db.files.filter(item => item.status === "ADMIN_REVIEW") }) : fail("Недостаточно прав");
+  }
+  const moderation = url.pathname.match(/^\/api\/admin\/files\/([^/]+)\/(approve|reject)$/);
+  if (moderation && method === "POST") {
+    if (currentUser?.role !== "admin") return fail("Недостаточно прав");
+    const item = db.files.find(entry => entry.id === moderation[1]);
+    if (!item) return fail("Файл не найден");
+    item.status = moderation[2] === "approve" ? "APPROVED" : "REJECTED";
+    localStorage.setItem(demoStorageKey, JSON.stringify(db));
+    return respond({ item });
+  }
+  return fail("Функция недоступна в статическом предпросмотре");
+}
+
 async function api(path, options = {}) {
+  if (isGitHubPages) return staticApi(path, options);
   const headers = { ...(options.headers || {}) };
   if (token) headers.Authorization = `Bearer ${token}`;
   if (!(options.body instanceof FormData) && options.body) headers["Content-Type"] = "application/json";
@@ -50,7 +166,7 @@ function renderAccount() {
 }
 
 function navigate(path) {
-  history.pushState({}, "", path);
+  history.pushState({}, "", `${appBase}${path === "/" ? "/" : path}`);
   render();
   window.scrollTo(0, 0);
 }
@@ -63,7 +179,7 @@ function bindRoutes(root = document) {
 
 async function render() {
   bindRoutes(document);
-  const path = location.pathname.replace(/\/+$/, "") || "/";
+  const path = appPath().replace(/\/+$/, "") || "/";
   if (path === "/") return renderHome();
   if (path === "/search") return renderSearch();
   if (path === "/login") return renderAuth(false);

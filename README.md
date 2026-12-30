@@ -10,6 +10,10 @@ npm start
 
 Сайт откроется на `http://localhost:3000`.
 
+## GitHub Pages
+
+Публикация интерфейса выполняется GitHub Actions автоматически при push в `main` по адресу `https://vanyapepei920-sudo.github.io/Filost/`. На Pages доступен демонстрационный статический режим: данные остаются только в браузере пользователя. Для общих аккаунтов, настоящей проверки Google-токенов, ИИ-модерации и постоянного хранения файлов нужен отдельный Node.js сервер; GitHub Pages его не запускает.
+
 ## Google OAuth
 
 Ключи не нужно вставлять в исходный код. Создайте OAuth 2.0 Client ID типа **Web application** в Google Cloud Console и добавьте:
