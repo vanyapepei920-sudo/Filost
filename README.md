@@ -23,10 +23,9 @@ npm start
 GOOGLE_CLIENT_ID=ваш-client-id.apps.googleusercontent.com
 ```
 
-Затем запустите сервер так, чтобы переменные окружения загрузились:
+Файл `.env` автоматически загружается сервером при запуске:
 
 ```bash
-export $(grep -v '^#' .env | xargs)
 npm start
 ```
 

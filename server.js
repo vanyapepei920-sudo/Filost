@@ -4,6 +4,15 @@ const path = require("path");
 const crypto = require("crypto");
 
 const ROOT = __dirname;
+const envPath = path.join(ROOT, ".env");
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, "utf8").split(/\r?\n/)) {
+    const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
+    if (match && process.env[match[1]] === undefined) {
+      process.env[match[1]] = match[2].replace(/^"(.*)"$|^'(.*)'$/, "$1$2");
+    }
+  }
+}
 const PUBLIC = path.join(ROOT, "public");
 const UPLOADS = path.join(ROOT, "uploads");
 const DATA_FILE = path.join(ROOT, "data", "db.json");
