@@ -177,7 +177,21 @@ async function handleApi(req, res, url) {
 
   if (req.method === "GET" && url.pathname === "/api/me") {
     const user = requireUser(req, res); if (!user) return;
-    return send(res, 200, { user: { id: user.id, name: user.name, email: user.email, role: user.role } });
+    return send(res, 200, { user: { id: user.id, name: user.name, email: user.email, role: user.role, bio: user.bio || "" } });
+  }
+
+  if (req.method === "POST" && url.pathname === "/api/profile") {
+    const user = requireUser(req, res); if (!user) return;
+    const body = await readJson(req);
+    const name = String(body.name || "").trim();
+    const bio = String(body.bio || "").trim();
+    if (!name || name.length > 60) return send(res, 400, { error: "Имя должно содержать от 1 до 60 символов" });
+    if (bio.length > 280) return send(res, 400, { error: "Описание профиля не должно превышать 280 символов" });
+    user.name = name;
+    user.bio = bio;
+    for (const file of db.files) if (file.ownerId === user.id) file.ownerName = name;
+    save();
+    return send(res, 200, { user: { id: user.id, name: user.name, email: user.email, role: user.role, bio: user.bio } });
   }
 
   if (req.method === "GET" && url.pathname === "/api/config") {
@@ -235,11 +249,18 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/files") {
     const q = (url.searchParams.get("q") || "").trim().toLowerCase();
     const status = url.searchParams.get("status");
+    const category = url.searchParams.get("category");
+    const sort = url.searchParams.get("sort") || "recent";
     let files = db.files;
     if (status) files = files.filter(item => item.status === status);
     else files = files.filter(item => item.status === "APPROVED");
-    if (q) files = files.filter(item => `${item.title} ${item.description} ${item.category} ${item.originalName}`.toLower().includes(q));
-    return send(res, 200, { files: [...files].sort((a, b) => b.createdAt.localeCompare(a.createdAt)) });
+    if (q) files = files.filter(item => `${item.title} ${item.description} ${item.category} ${item.originalName}`.toLowerCase().includes(q));
+    if (category) files = files.filter(item => item.category === category);
+    files = [...files];
+    if (sort === "popular") files.sort((a, b) => b.downloads - a.downloads);
+    else if (sort === "title") files.sort((a, b) => a.title.localeCompare(b.title, "ru"));
+    else files.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return send(res, 200, { files });
   }
 
   const fileMatch = url.pathname.match(/^\/api\/files\/([^/]+)$/);
@@ -277,6 +298,13 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && url.pathname === "/api/transactions") {
     const user = requireUser(req, res); if (!user) return;
     const files = db.files.filter(item => item.ownerId === user.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    return send(res, 200, { files });
+  }
+
+  if (req.method === "GET" && url.pathname === "/api/saved") {
+    const user = requireUser(req, res); if (!user) return;
+    const files = db.files.filter(item => item.status === "APPROVED" && item.savedBy.includes(user.id))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     return send(res, 200, { files });
   }
 

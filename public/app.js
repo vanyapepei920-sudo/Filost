@@ -48,9 +48,9 @@ function renderAccount() {
   if (!currentUser) {
     accountActions.innerHTML = `<a class="btn" href="/login" data-route="/login">Войти</a><a class="btn primary" href="/register" data-route="/register">Регистрация</a>`;
   } else {
-    accountActions.innerHTML = `<a class="btn" href="/upload" data-route="/upload">Загрузить</a>${currentUser.role === "admin" ? `<a class="btn" href="/admin" data-route="/admin">Админка</a>` : ""}<button class="avatar" title="${esc(currentUser.name)}" id="profileMenu">${esc(currentUser.name[0].toUpperCase())}</button>`;
+    accountActions.innerHTML = `<a class="btn primary upload-nav" href="/upload" data-route="/upload">＋ Загрузить</a>${currentUser.role === "admin" ? `<a class="btn" href="/admin" data-route="/admin">Админка</a>` : ""}<a class="profile-link" href="/profile" data-route="/profile"><span class="avatar">${esc(currentUser.name[0].toUpperCase())}</span><span>${esc(currentUser.name)}</span></a><button class="btn logout-btn" id="logoutBtn">Выйти</button>`;
   }
-  document.querySelector("#profileMenu")?.addEventListener("click", () => navigate("/transactions"));
+  document.querySelector("#logoutBtn")?.addEventListener("click", logout);
   bindRoutes();
 }
 
@@ -76,6 +76,8 @@ async function render() {
   if (path === "/support") return renderSupport();
   if (path === "/upload") return renderUpload();
   if (path === "/transactions") return renderTransactions();
+  if (path === "/profile") return renderProfile();
+  if (path === "/saved") return renderSaved();
   if (path === "/certolact") return renderCertolact();
   if (path === "/admin") return renderAdmin();
   if (path.startsWith("/file/")) return renderDetail(path.split("/")[2]);
@@ -97,8 +99,14 @@ async function renderHome() {
         <div class="hero-art"><div class="book-stack"><div class="book"></div><div class="book"></div><div class="book"></div></div></div>
       </div>
     </section>
+    <section class="container category-section">
+      <div class="section-head"><div><div class="eyebrow">Откройте новое</div><h2>Исследуйте архив</h2></div></div>
+      <div class="category-grid">
+        ${["Книги","Документы","Изображения","Аудио","Видео","Другое"].map((category, index) => `<button class="category-tile" data-category="${esc(category)}"><span class="category-number">0${index + 1}</span><strong>${esc(category)}</strong><span>Смотреть коллекцию →</span></button>`).join("")}
+      </div>
+    </section>
     <section class="container">
-      <div class="section-head"><h2>Недавно опубликовано</h2><a class="btn" href="/search" data-route="/search">Все материалы</a></div>
+      <div class="section-head"><div><div class="eyebrow">Из открытого каталога</div><h2>Недавно опубликовано</h2></div><a class="btn" href="/search" data-route="/search">Все материалы</a></div>
       <div class="grid">${files.map(fileCard).join("") || `<div class="empty">Материалов пока нет</div>`}</div>
     </section>`;
   bindRoutes();
@@ -107,23 +115,39 @@ async function renderHome() {
     navigate(`/search?q=${encodeURIComponent(new FormData(event.currentTarget).get("q") || "")}`);
   };
   document.querySelectorAll("[data-file]").forEach(card => card.onclick = () => navigate(`/file/${card.dataset.file}`));
+  document.querySelectorAll("[data-category]").forEach(button => button.onclick = () => navigate(`/search?category=${encodeURIComponent(button.dataset.category)}`));
 }
 
 function fileCard(item) {
   const ext = item.originalName.split(".").pop().slice(0, 4).toUpper();
-  return `<article class="card" data-file="${item.id}"><div class="file-icon">${esc(ext || "FILE")}</div><h3>${esc(item.title)}</h3><p>${esc(item.description || "Описание отсутствует")}</p><div class="meta"><span>${esc(item.category)}</span><span>${formatSize(item.size)}</span></div></article>`;
+  return `<article class="card" data-file="${item.id}" tabindex="0" role="link"><div class="card-topline"><div class="file-icon">${esc(ext || "FILE")}</div><span class="card-category">${esc(item.category)}</span></div><h3>${esc(item.title)}</h3><p>${esc(item.description || "Описание отсутствует")}</p><div class="meta"><span>${formatSize(item.size)}</span><span>♡ ${item.likes || 0} · ↓ ${item.downloads || 0}</span></div></article>`;
 }
 
 async function renderSearch() {
-  const q = new URLSearchParams(location.search).get("q") || "";
+  const params = new URLSearchParams(location.search);
+  const q = params.get("q") || "";
+  const category = params.get("category") || "";
+  const sort = params.get("sort") || "recent";
   let files = [];
-  try { files = (await api(`/api/files?q=${encodeURIComponent(q)}`)).files; } catch (_) {}
-  $(` <div class="container"><div class="section-head"><h1 class="page-title">Поиск в архиве</h1></div>
-    <form class="searchbox" id="searchForm" style="margin-bottom:26px"><input name="q" value="${esc(q)}" placeholder="Введите название или тему"><button>⌕</button></form>
-    <div class="meta" style="margin-bottom:12px"><span>${files.length} ${files.length === 1 ? "результат" : "результатов"}</span></div>
-    <div class="grid">${files.map(fileCard).join("") || `<div class="empty">Ничего не найдено</div>`}</div></div>`);
-  document.querySelector("#searchForm").onsubmit = event => { event.preventDefault(); navigate(`/search?q=${encodeURIComponent(new FormData(event.currentTarget).get("q") || "")}`); };
+  const query = new URLSearchParams({ q, category, sort });
+  try { files = (await api(`/api/files?${query}`)).files; } catch (_) {}
+  $(`<div class="container page-container"><div class="page-intro"><div class="eyebrow">Каталог материалов</div><h1 class="page-title">Поиск в архиве</h1><p>Исследуйте книги, документы, аудио и другие открытые материалы.</p></div>
+    <form class="search-panel" id="searchForm"><div class="searchbox"><input name="q" value="${esc(q)}" placeholder="Название, автор, тема или ключевое слово"><button aria-label="Искать">⌕</button></div>
+      <div class="filter-row"><label class="filter-control"><span>Коллекция</span><select name="category"><option value="">Все коллекции</option>${["Книги","Документы","Изображения","Аудио","Видео","Другое"].map(item => `<option ${category === item ? "selected" : ""}>${item}</option>`).join("")}</select></label>
+      <label class="filter-control"><span>Сортировать</span><select name="sort"><option value="recent" ${sort === "recent" ? "selected" : ""}>Сначала новые</option><option value="popular" ${sort === "popular" ? "selected" : ""}>Популярные</option><option value="title" ${sort === "title" ? "selected" : ""}>По названию</option></select></label>
+      <button class="btn primary filter-submit">Показать материалы</button></div></form>
+    <div class="results-head"><strong>${files.length} ${files.length === 1 ? "результат" : "результатов"}</strong>${category ? `<button class="text-button" id="clearFilters">Сбросить фильтры</button>` : ""}</div>
+    <div class="grid">${files.map(fileCard).join("") || `<div class="empty">Материалы не найдены. Измените запрос или фильтры.</div>`}</div></div>`);
+  document.querySelector("#searchForm").onsubmit = event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    const next = new URLSearchParams();
+    Object.entries(values).forEach(([key, value]) => { if (value) next.set(key, value); });
+    navigate(`/search?${next}`);
+  };
+  document.querySelector("#clearFilters")?.addEventListener("click", () => navigate("/search"));
   document.querySelectorAll("[data-file]").forEach(card => card.onclick = () => navigate(`/file/${card.dataset.file}`));
+  document.querySelectorAll("[data-file]").forEach(card => card.onkeydown = event => { if (event.key === "Enter") navigate(`/file/${card.dataset.file}`); });
 }
 
 async function renderAuth(register) {
@@ -242,8 +266,59 @@ async function renderTransactions() {
   if (!currentUser) return navigate("/login");
   let files = [];
   try { files = (await api("/api/transactions")).files; } catch (_) {}
-  $(`<div class="container"><div class="section-head"><h1 class="page-title">Мои загрузки</h1><a class="btn primary" href="/upload" data-route="/upload">Новая загрузка</a></div><div class="transactions">${files.map(item => `<div class="transaction"><div class="file-icon" style="margin:0">${esc(item.originalName.split(".").pop().slice(0,4).toUpperCase())}</div><div><strong>${esc(item.title)}</strong><div style="color:var(--muted);font-size:12px;margin-top:5px">${formatSize(item.size)} · ${new Date(item.createdAt).toLocaleDateString("ru-RU")}</div></div><div><span class="status ${item.status}">${statusLabel(item.status)}</span></div></div>`).join("") || `<div class="empty">Загрузок пока нет</div>`}</div></div>`);
+  $(`<div class="container page-container"><div class="page-intro"><div class="eyebrow">Ваш архив</div><h1 class="page-title">Мои загрузки</h1><p>Отслеживайте проверку материалов и управляйте своими публикациями.</p></div><div class="section-head"><span class="results-count">${files.length} материалов</span><a class="btn primary" href="/upload" data-route="/upload">＋ Добавить материал</a></div><div class="transactions">${files.map(item => `<div class="transaction"><div class="file-icon" style="margin:0">${esc(item.originalName.split(".").pop().slice(0,4).toUpperCase())}</div><div><strong>${esc(item.title)}</strong><div class="transaction-meta">${formatSize(item.size)} · ${new Date(item.createdAt).toLocaleDateString("ru-RU")}</div></div><div><span class="status ${item.status}">${statusLabel(item.status)}</span></div></div>`).join("") || `<div class="empty"><span class="empty-icon">▤</span><h2>Загрузок пока нет</h2><p>Ваши материалы появятся здесь после отправки на проверку.</p><a class="btn primary" href="/upload" data-route="/upload">Загрузить первый материал</a></div>`}</div></div>`);
   bindRoutes();
+}
+
+async function renderProfile() {
+  if (!currentUser) return navigate("/login");
+  let profile = currentUser;
+  let uploads = [];
+  let saved = [];
+  try { profile = (await api("/api/me")).user; } catch (_) {}
+  try { uploads = (await api("/api/transactions")).files; } catch (_) {}
+  try { saved = (await api("/api/saved")).files; } catch (_) {}
+  currentUser = { ...currentUser, ...profile };
+  localStorage.setItem("librarium_user", JSON.stringify(currentUser));
+  const initials = esc((currentUser.name || currentUser.email || "?").trim()[0].toUpperCase());
+  $(`<div class="container page-container"><div class="page-intro"><div class="eyebrow">Личный кабинет</div><h1 class="page-title">Ваш профиль</h1><p>Настройки аккаунта, публикации и личная коллекция.</p></div>
+    <div class="profile-layout"><aside class="profile-sidebar"><div class="profile-summary"><span class="profile-avatar">${initials}</span><strong>${esc(currentUser.name)}</strong><span>${esc(currentUser.email)}</span><span class="role-label">${currentUser.role === "admin" ? "Администратор" : "Участник архива"}</span></div>
+      <a class="profile-nav active" href="/profile" data-route="/profile">Обзор профиля</a><a class="profile-nav" href="/transactions" data-route="/transactions">Мои загрузки</a><a class="profile-nav" href="/saved" data-route="/saved">Сохранённое</a><button class="profile-nav logout-nav" id="profileLogout">Выйти из аккаунта</button></aside>
+    <div class="profile-content"><section class="panel profile-stats"><div><strong>${uploads.length}</strong><span>Загрузки</span></div><div><strong>${saved.length}</strong><span>Сохранено</span></div><div><strong>${currentUser.role === "admin" ? "Да" : "Нет"}</strong><span>Модератор</span></div></section>
+      <section class="panel profile-form-panel"><div class="panel-heading"><div><div class="eyebrow">Личные данные</div><h2>Информация профиля</h2></div></div><form id="profileForm">
+        <div class="field"><label for="profileName">Имя в архиве</label><input id="profileName" name="name" maxlength="60" required value="${esc(currentUser.name)}"></div>
+        <div class="field"><label for="profileEmail">Электронная почта</label><input id="profileEmail" value="${esc(currentUser.email)}" disabled><span class="field-hint">Email аккаунта нельзя изменить здесь.</span></div>
+        <div class="field"><label for="profileBio">О себе</label><textarea id="profileBio" name="bio" maxlength="280" placeholder="Расскажите о своих интересах и коллекциях">${esc(currentUser.bio || "")}</textarea><span class="field-hint">До 280 символов.</span></div>
+        <button class="btn primary">Сохранить изменения</button></form></section></div></div></div>`);
+  bindRoutes();
+  document.querySelector("#profileLogout").onclick = logout;
+  document.querySelector("#profileForm").onsubmit = async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(event.currentTarget));
+    try {
+      if (!isGitHubPages) {
+        const result = await api("/api/profile", { method:"POST", body:JSON.stringify(values) });
+        currentUser = { ...currentUser, ...result.user };
+      } else {
+        currentUser = { ...currentUser, ...values };
+      }
+      localStorage.setItem("librarium_user", JSON.stringify(currentUser));
+      renderAccount();
+      toast("Профиль обновлён");
+      renderProfile();
+    } catch (error) { toast(error.message); }
+  };
+}
+
+async function renderSaved() {
+  if (!currentUser) return navigate("/login");
+  let files = [];
+  try { files = (await api("/api/saved")).files; } catch (_) {}
+  $(`<div class="container page-container"><div class="page-intro"><div class="eyebrow">Личная коллекция</div><h1 class="page-title">Сохранённое</h1><p>Материалы, к которым вы хотите вернуться.</p></div>
+    <div class="section-head"><span class="results-count">${files.length} материалов</span><a class="text-button" href="/search" data-route="/search">Найти что-то новое →</a></div>
+    <div class="grid">${files.map(fileCard).join("") || `<div class="empty"><span class="empty-icon">♡</span><h2>Коллекция пока пуста</h2><p>Нажмите «Сохранить» на странице любого материала, чтобы добавить его сюда.</p><a class="btn primary" href="/search" data-route="/search">Исследовать архив</a></div>`}</div></div>`);
+  bindRoutes();
+  document.querySelectorAll("[data-file]").forEach(card => card.onclick = () => navigate(`/file/${card.dataset.file}`));
 }
 
 async function renderDetail(id) {
