@@ -33,3 +33,7 @@
 - Для автоматического развертывания функции через GitHub задайте Actions variable SUPABASE_PROJECT_REF и Actions secret SUPABASE_ACCESS_TOKEN. При первичном запуске на совершенно пустой базе также задайте SUPABASE_DB_PASSWORD и выберите fresh_database. На существующей базе установите upgrade-upload.sql вручную и оставьте fresh_database выключенным. ADMIN_EMAIL, ADMIN_CODE, POLLINATIONS_API_KEY задаются в Supabase Edge Function Secrets; не публикуйте их.
 - Версия опубликованного сайта: https://vanyapepei920-sudo.github.io/Filost/build.json (только при Actions-публикации). Если файл отсутствует или устарел, проверяйте https://github.com/vanyapepei920-sudo/Filost/actions и настройки Pages.
 - Если загрузка прервалась, откройте «Мои загрузки» → карточка черновика → выберите тот же файл. Если ИИ недоступен, файл остаётся в очереди; повторите ИИ позже. В очереди нельзя публиковать файл без завершенной ИИ-проверки.
+
+## Pollinations Classic без ключа
+
+Если POLLINATIONS_API_KEY не задан, функция использует бесплатный legacy endpoint https://text.pollinations.ai/openai с моделью openai-fast. Этот режим описан независимыми проверками, но не гарантируется актуальной официальной документацией. При лимите или недоступности файл остаётся в очереди; повторите ИИ позже. Если ключ задан, применяется только официальный каталог free=true. После обновления кода разверните новую версию Edge Function (swift-processor для уже созданного проекта).
