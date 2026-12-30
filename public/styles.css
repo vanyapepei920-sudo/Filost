@@ -151,6 +151,45 @@ h1 { font-family:Georgia, serif; font-size:52px; line-height:1.04; margin:12px 0
 .footer-links a { color:#4c5a54; text-decoration:none; font-size:13px; }
 .footer-links a:hover { color:var(--green); }
 .footer-note { text-align:right; }
+.admin-page { max-width:1340px; }
+.admin-stats { display:grid; grid-template-columns:repeat(4,1fr); gap:14px; margin:0 0 24px; }
+.admin-stats > div { background:#fff; border:1px solid var(--line); border-radius:10px; padding:19px 21px; display:flex; flex-direction:column; gap:10px; }
+.admin-stats span { color:var(--muted); font-size:13px; }
+.admin-stats strong { font-family:Georgia,serif; font-size:30px; }
+.admin-workspace { display:grid; grid-template-columns:265px minmax(0,1fr); align-items:start; gap:20px; }
+.admin-sidebar,.admin-main { background:#fff; border:1px solid var(--line); border-radius:12px; }
+.admin-sidebar { padding:15px 11px; }
+.admin-sidebar-title { color:#8a9490; font-size:10px; font-weight:800; letter-spacing:.13em; padding:8px 11px 12px; }
+.admin-tab { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:12px 11px; border-radius:7px; color:#52605a; font-size:13px; text-decoration:none; }
+.admin-tab:hover,.admin-tab.active { background:#edf3ef; color:var(--green); }
+.admin-tab.active { font-weight:800; }
+.admin-tab-count { min-width:24px; border-radius:20px; padding:3px 7px; background:#f0f2ef; color:#596661; text-align:center; font-size:11px; font-weight:800; }
+.admin-tab.active .admin-tab-count { background:#dce9df; color:var(--green); }
+.admin-sidebar-divider { border-top:1px solid var(--line); margin:10px 0; }
+.admin-main { min-width:0; padding:22px; }
+.admin-main-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:16px; }
+.admin-main-heading h2 { font-family:Georgia,serif; font-size:25px; margin:7px 0 0; }
+.admin-reviews { display:flex; flex-direction:column; gap:14px; }
+.admin-review-card { border:1px solid var(--line); border-radius:10px; padding:20px; }
+.admin-review-top { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:12px; }
+.admin-review-top > div { display:flex; flex-wrap:wrap; gap:7px; }
+.admin-review-card h3 { margin:0 0 8px; font-size:19px; line-height:1.35; }
+.admin-date { color:var(--muted); font-size:11px; }
+.admin-review-description { color:#596661; line-height:1.6; margin:0 0 14px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.admin-review-meta { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 0; border-top:1px solid #edf0ee; color:var(--muted); font-size:12px; }
+.admin-review-meta strong { color:var(--ink); }
+.ai-summary { background:#f5f7f4; border-radius:7px; padding:12px 14px; display:flex; flex-direction:column; gap:5px; font-size:12px; color:#53605a; }
+.ai-summary strong { color:var(--green); }
+.admin-review-actions { display:flex; justify-content:flex-end; flex-wrap:wrap; gap:8px; margin-top:16px; }
+.admin-review-actions .danger { color:var(--red); border-color:#e7c8c4; background:#fff; }
+.status-report { color:#8a5a26; background:#f8eedc; }
+.status-application { color:#525e88; background:#e9ecf6; }
+.risk-high { color:#9a483f; background:#f5dfdc; }
+.risk-medium { color:#8a6c1d; background:#f4edcf; }
+.risk-low { color:#32704f; background:#def0e5; }
+.risk-unknown { color:#596661; background:#edf1ee; }
+.admin-error { padding:20px; background:#fff7e5; border:1px solid #eadcae; border-radius:9px; color:#64562b; }
+.admin-error p { line-height:1.6; }
 
 @media (max-width:800px) {
   .topbar { gap:14px; padding:12px 5vw; }
@@ -164,6 +203,10 @@ h1 { font-family:Georgia, serif; font-size:52px; line-height:1.04; margin:12px 0
   .profile-sidebar { display:grid; grid-template-columns:repeat(2,1fr); }
   .profile-summary { grid-column:1/-1; }
   .profile-nav { text-align:center; }
+  .admin-workspace { grid-template-columns:1fr; }
+  .admin-sidebar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:3px; }
+  .admin-sidebar-title,.admin-sidebar-divider { grid-column:1/-1; }
+  .admin-stats { grid-template-columns:repeat(2,1fr); }
 }
 @media (max-width:520px) {
   .brand { font-size:19px; }
@@ -188,4 +231,10 @@ h1 { font-family:Georgia, serif; font-size:52px; line-height:1.04; margin:12px 0
   .profile-form-panel { padding:21px; }
   .footer-inner { grid-template-columns:1fr; padding:35px 0 28px; }
   .footer-note { text-align:left; }
+  .admin-main { padding:14px; }
+  .admin-review-card { padding:15px; }
+  .admin-review-top { align-items:flex-start; flex-direction:column; }
+  .admin-review-meta { align-items:flex-start; flex-direction:column; }
+  .admin-review-actions { display:grid; grid-template-columns:1fr; }
+  .admin-review-actions .btn { width:100%; }
 }

@@ -211,7 +211,8 @@ async function handleApi(req, res, url) {
   if (req.method === "POST" && url.pathname === "/api/admin/application") {
     const user = requireUser(req, res); if (!user) return;
     const body = await readJson(req);
-    user.adminApplication = { reason: body.reason || "", status: "pending", createdAt: new Date().toISOString() };
+    if (user.role === "admin") return send(res, 400, { error: "У вас уже есть права администратора" });
+    user.adminApplication = { reason: String(body.reason || "").trim().slice(0, 1000), status: "pending", createdAt: new Date().toISOString() };
     const stored = db.users.find(item => item.id === user.id); if (stored) stored.adminApplication = user.adminApplication;
     save();
     return send(res, 200, { status: "pending" });
@@ -240,7 +241,7 @@ async function handleApi(req, res, url) {
       const stored = db.files.find(entry => entry.id === id);
       if (!stored) return;
       Object.assign(stored, result);
-      stored.status = result.aiDecision === "reject" ? "AI_REJECTED" : "ADMIN_REVIEW";
+      stored.status = "ADMIN_REVIEW";
       save();
     });
     return send(res, 201, { item });
@@ -290,7 +291,10 @@ async function handleApi(req, res, url) {
     const user = requireUser(req, res); if (!user) return;
     const body = await readJson(req);
     const id = url.pathname.split("/")[3];
-    db.reports.push({ id: uid("r_"), fileId: id, reason: body.reason || "", ownerId: user.id, createdAt: new Date().toISOString() });
+    if (!db.files.some(item => item.id === id)) return send(res, 404, { error: "Файл не найден" });
+    const reason = String(body.reason || "").trim();
+    if (!reason || reason.length > 1000) return send(res, 400, { error: "Укажите причину жалобы (до 1000 символов)" });
+    db.reports.push({ id: uid("r_"), fileId: id, reason, ownerId: user.id, status: "pending", createdAt: new Date().toISOString() });
     save();
     return send(res, 201, { status: "Жалоба отправлена" });
   }
@@ -314,6 +318,48 @@ async function handleApi(req, res, url) {
     return send(res, 200, { files: db.files.filter(item => item.status === "ADMIN_REVIEW") });
   }
 
+  if (req.method === "GET" && url.pathname === "/api/admin/overview") {
+    const user = requireUser(req, res); if (!user) return;
+    if (user.role !== "admin") return send(res, 403, { error: "Недостаточно прав" });
+    const files = db.files.filter(item => item.status === "ADMIN_REVIEW");
+    const reports = db.reports.filter(report => report.status !== "resolved").map(report => ({
+      ...report,
+      fileTitle: db.files.find(item => item.id === report.fileId)?.title || "Материал удалён",
+      reporterName: db.users.find(item => item.id === report.ownerId)?.name || "Пользователь",
+    }));
+    const applications = db.users.filter(item => item.adminApplication?.status === "pending").map(item => ({
+      userId: item.id, name: item.name, email: item.email, application: item.adminApplication,
+    }));
+    return send(res, 200, { files, reports, applications, totals: {
+      pendingFiles: files.length, reports: reports.length, applications: applications.length, published: db.files.filter(item => item.status === "APPROVED").length,
+    } });
+  }
+
+  const applicationReview = url.pathname.match(/^\/api\/admin\/applications\/([^/]+)\/(approve|reject)$/);
+  if (req.method === "POST" && applicationReview) {
+    const user = requireUser(req, res); if (!user) return;
+    if (user.role !== "admin") return send(res, 403, { error: "Недостаточно прав" });
+    const applicant = db.users.find(item => item.id === applicationReview[1]);
+    if (!applicant?.adminApplication || applicant.adminApplication.status !== "pending") return send(res, 404, { error: "Заявка не найдена" });
+    applicant.adminApplication.status = applicationReview[2] === "approve" ? "approved" : "rejected";
+    applicant.adminApplication.reviewedAt = new Date().toISOString();
+    if (applicationReview[2] === "approve") applicant.role = "admin";
+    save();
+    return send(res, 200, { status: applicant.adminApplication.status });
+  }
+
+  const reportResolution = url.pathname.match(/^\/api\/admin\/reports\/([^/]+)\/resolve$/);
+  if (req.method === "POST" && reportResolution) {
+    const user = requireUser(req, res); if (!user) return;
+    if (user.role !== "admin") return send(res, 403, { error: "Недостаточно прав" });
+    const report = db.reports.find(item => item.id === reportResolution[1]);
+    if (!report) return send(res, 404, { error: "Жалоба не найдена" });
+    report.status = "resolved";
+    report.reviewedAt = new Date().toISOString();
+    save();
+    return send(res, 200, { status: report.status });
+  }
+
   const moderationMatch = url.pathname.match(/^\/api\/admin\/files\/([^/]+)\/(approve|reject)$/);
   if (req.method === "POST" && moderationMatch) {
     const user = requireUser(req, res); if (!user) return;
@@ -326,6 +372,23 @@ async function handleApi(req, res, url) {
     item.reviewedAt = new Date().toISOString();
     save();
     return send(res, 200, { item });
+  }
+
+  const adminDownloadMatch = url.pathname.match(/^\/api\/admin\/files\/([^/]+)\/download$/);
+  if (req.method === "GET" && adminDownloadMatch) {
+    const user = requireUser(req, res); if (!user) return;
+    if (user.role !== "admin") return send(res, 403, { error: "Недостаточно прав" });
+    const item = db.files.find(entry => entry.id === adminDownloadMatch[1]);
+    if (!item) return send(res, 404, { error: "Файл не найден" });
+    const filePath = path.join(UPLOADS, item.storedName);
+    if (!fs.existsSync(filePath)) return send(res, 404, { error: "Файл не найден на диске" });
+    res.writeHead(200, {
+      "Content-Disposition": `attachment; filename="${encodeURIComponent(item.originalName)}"`,
+      "Content-Type": "application/octet-stream",
+      "Cache-Control": "no-store",
+    });
+    fs.createReadStream(filePath).pipe(res);
+    return;
   }
 
   const downloadMatch = url.pathname.match(/^\/api\/files\/([^/]+)\/download$/);

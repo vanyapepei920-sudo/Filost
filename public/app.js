@@ -359,13 +359,77 @@ async function renderCertolact() {
 async function renderAdmin() {
   if (!currentUser) return navigate("/login");
   if (currentUser.role !== "admin") return $(`<div class="container"><div class="panel"><h1>Нет доступа</h1><p>Получить права можно на странице <a href="/certolact" data-route="/certolact">Certolact</a>.</p></div></div>`), bindRoutes();
-  let files = [];
-  try { files = (await api("/api/admin/queue")).files; } catch (_) {}
-  $(`<div class="container"><div class="section-head"><h1 class="page-title">Панель модерации</h1></div><div class="admin-layout"><aside class="sidebar"><button class="side-link active">На проверке · ${files.length}</button><a class="side-link" href="/transactions" data-route="/transactions">Мои загрузки</a></aside><section class="panel">${files.map(item => `<div class="transaction" style="grid-template-columns:44px 1fr auto"><div class="file-icon" style="margin:0">AI</div><div><strong>${esc(item.title)}</strong><p style="color:var(--muted);font-size:12px;margin:5px 0">${esc(item.aiReason || "ИИ-проверка выполняется")}</p><span class="status ${item.status}">${statusLabel(item.status)}</span></div><div><button class="btn" data-moderate="${item.id}" data-action="reject">Отклонить</button><button class="btn primary" data-moderate="${item.id}" data-action="approve">Одобрить</button></div></div>`).join("") || `<div class="empty">Очередь пуста</div>`}</section></div></div>`);
+  const activeTab = new URLSearchParams(location.search).get("tab") || "files";
+  let overview;
+  let loadError = "";
+  try { overview = await api("/api/admin/overview"); } catch (error) { loadError = error.message; }
+  const totals = overview?.totals || { pendingFiles:0, reports:0, applications:0, published:0 };
+  const tabs = [
+    { id:"files", label:"Файлы на проверке", count:totals.pendingFiles },
+    { id:"reports", label:"Жалобы", count:totals.reports },
+    { id:"applications", label:"Заявки администраторов", count:totals.applications },
+  ];
+  let content = "";
+  if (loadError) {
+    content = `<div class="admin-error"><strong>Не удалось загрузить данные модерации.</strong><p>${esc(loadError)}</p><p>Панель требует работающий сервер архива и действующую сессию администратора.</p></div>`;
+  } else if (activeTab === "reports") {
+    content = overview.reports.length ? overview.reports.map(report => `<article class="admin-review-card">
+      <div class="admin-review-top"><span class="status status-report">Жалоба</span><span class="admin-date">${new Date(report.createdAt).toLocaleString("ru-RU")}</span></div>
+      <h3>${esc(report.fileTitle)}</h3><p class="admin-review-description">${esc(report.reason)}</p>
+      <div class="admin-review-meta"><span>Отправитель: <strong>${esc(report.reporterName)}</strong></span><a class="text-button" href="/file/${encodeURIComponent(report.fileId)}" data-route="/file/${encodeURIComponent(report.fileId)}">Открыть материал ↗</a></div>
+      <div class="admin-review-actions"><button class="btn" data-resolve-report="${esc(report.id)}">Закрыть жалобу</button></div></article>`).join("") : `<div class="empty"><span class="empty-icon">✓</span><h2>Открытых жалоб нет</h2><p>Новые жалобы на материалы появятся в этом списке.</p></div>`;
+  } else if (activeTab === "applications") {
+    content = overview.applications.length ? overview.applications.map(application => `<article class="admin-review-card">
+      <div class="admin-review-top"><span class="status status-application">Заявка на доступ</span><span class="admin-date">${new Date(application.application.createdAt).toLocaleString("ru-RU")}</span></div>
+      <h3>${esc(application.name)}</h3><p class="admin-review-meta">${esc(application.email)}</p><p class="admin-review-description">${esc(application.application.reason || "Причина не указана")}</p>
+      <div class="admin-review-actions"><button class="btn danger" data-application="${esc(application.userId)}" data-action="reject">Отклонить</button><button class="btn primary" data-application="${esc(application.userId)}" data-action="approve">Выдать права администратора</button></div></article>`).join("") : `<div class="empty"><span class="empty-icon">✓</span><h2>Новых заявок нет</h2><p>Заявки пользователей появятся здесь.</p></div>`;
+  } else {
+    content = overview.files.length ? overview.files.map(item => `<article class="admin-review-card">
+      <div class="admin-review-top"><div><span class="status ${item.status}">ИИ: ${item.aiDecision === "reject" ? "рекомендован отказ" : "рекомендована публикация"}</span><span class="status risk-${esc(item.aiRisk || "unknown")}">Риск: ${esc(item.aiRisk || "не указан")}</span></div><span class="admin-date">${new Date(item.createdAt).toLocaleString("ru-RU")}</span></div>
+      <h3>${esc(item.title)}</h3><p class="admin-review-description">${esc(item.description || "Автор не добавил описание.")}</p>
+      <div class="admin-review-meta"><span>Автор: <strong>${esc(item.ownerName)}</strong></span><span>${esc(item.category)} · ${esc(item.originalName)} · ${formatSize(item.size)}</span></div>
+      <div class="ai-summary"><strong>Заключение ИИ</strong><span>${esc(item.aiReason || "Автоматическая проверка завершена.")}</span></div>
+      <div class="admin-review-actions"><button class="btn" data-download-review="${esc(item.id)}">Скачать для проверки</button><button class="btn danger" data-moderate="${esc(item.id)}" data-action="reject">Отклонить</button><button class="btn primary" data-moderate="${esc(item.id)}" data-action="approve">Одобрить и опубликовать</button></div></article>`).join("") : `<div class="empty"><span class="empty-icon">✓</span><h2>Очередь пуста</h2><p>Проверенные ИИ файлы будут направляться сюда для решения администратора.</p></div>`;
+  }
+  $(`<div class="container page-container admin-page"><div class="page-intro"><div class="eyebrow">Рабочее пространство</div><h1 class="page-title">Центр модерации</h1><p>Проверьте рекомендации ИИ, рассмотрите жалобы и управляйте заявками на доступ.</p></div>
+    ${loadError ? "" : `<div class="admin-stats"><div><span>Ожидают проверки</span><strong>${totals.pendingFiles}</strong></div><div><span>Открытые жалобы</span><strong>${totals.reports}</strong></div><div><span>Заявки на доступ</span><strong>${totals.applications}</strong></div><div><span>Опубликовано</span><strong>${totals.published}</strong></div></div>`}
+    <div class="admin-workspace"><aside class="admin-sidebar"><div class="admin-sidebar-title">МОДЕРАЦИЯ</div>${tabs.map(tab => `<a class="admin-tab ${activeTab === tab.id ? "active" : ""}" href="/admin?tab=${tab.id}" data-route="/admin?tab=${tab.id}"><span>${tab.label}</span><span class="admin-tab-count">${tab.count}</span></a>`).join("")}<div class="admin-sidebar-divider"></div><a class="admin-tab" href="/certolact" data-route="/certolact"><span>Доступ администраторов</span><span>↗</span></a></aside>
+      <section class="admin-main"><div class="admin-main-heading"><div><div class="eyebrow">Очередь проверки</div><h2>${esc(tabs.find(tab => tab.id === activeTab)?.label || tabs[0].label)}</h2></div><button class="btn" id="refreshAdmin">Обновить</button></div><div class="admin-reviews">${content}</div></section></div></div>`);
   bindRoutes();
+  document.querySelector("#refreshAdmin").onclick = renderAdmin;
   document.querySelectorAll("[data-moderate]").forEach(button => button.onclick = async () => {
-    const note = prompt("Комментарий модератора:", "") || "";
-    try { await api(`/api/admin/files/${button.dataset.moderate}/${button.dataset.action}`, { method:"POST", body:JSON.stringify({ note }) }); toast(button.dataset.action === "approve" ? "Файл опубликован" : "Файл отклонён"); renderAdmin(); } catch (error) { toast(error.message); }
+    const action = button.dataset.action;
+    const note = prompt(action === "approve" ? "Комментарий модератора (необязательно):" : "Причина отказа:") || "";
+    if (action === "reject" && !note.trim()) return toast("Укажите причину отказа");
+    try { await api(`/api/admin/files/${button.dataset.moderate}/${action}`, { method:"POST", body:JSON.stringify({ note }) }); toast(action === "approve" ? "Файл опубликован" : "Файл отклонён"); renderAdmin(); } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll("[data-application]").forEach(button => button.onclick = async () => {
+    const action = button.dataset.action;
+    if (action === "approve" && !confirm("Выдать пользователю права администратора?")) return;
+    try {
+      await api(`/api/admin/applications/${button.dataset.application}/${action}`, { method:"POST", body:"{}" });
+      toast(action === "approve" ? "Права администратора выданы" : "Заявка отклонена");
+      renderAdmin();
+    } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll("[data-resolve-report]").forEach(button => button.onclick = async () => {
+    try {
+      await api(`/api/admin/reports/${button.dataset.resolveReport}/resolve`, { method:"POST", body:"{}" });
+      toast("Жалоба закрыта");
+      renderAdmin();
+    } catch (error) { toast(error.message); }
+  });
+  document.querySelectorAll("[data-download-review]").forEach(button => button.onclick = async () => {
+    try {
+      const response = await fetch(`/api/admin/files/${button.dataset.downloadReview}/download`, { headers:{ Authorization:`Bearer ${token}` } });
+      if (!response.ok) throw new Error("Не удалось скачать файл для проверки");
+      const blob = await response.blob();
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = decodeURIComponent(response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/)?.[1] || "archive-file");
+      link.click();
+      URL.revokeObjectURL(link.href);
+    } catch (error) { toast(error.message); }
   });
 }
 
